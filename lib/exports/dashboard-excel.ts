@@ -1,5 +1,5 @@
-import { schoolCountNote } from "../school-identity.ts";
-import { overviewGaps, overviewSummary } from "../dashboard-overview.ts";
+import { institutionIdentityKey, schoolCountNote } from "../school-identity.ts";
+import { overviewGaps, overviewSchools, overviewSummary } from "../dashboard-overview.ts";
 import type { Cell, CellObject, Sheet } from "write-excel-file/browser";
 import type { DashboardRecord } from "../integrations/dashboard-repository";
 
@@ -7,6 +7,7 @@ export type DashboardExportScope =
   | "all"
   | "overview"
   | "provinces"
+  | "schools"
   | "topics"
   | "grades"
   | "gaps"
@@ -38,6 +39,7 @@ const scopeFileNames: Record<DashboardExportScope, string> = {
   all: "ข้อมูลรวม",
   overview: "ภาพรวม",
   provinces: "ตามจังหวัด",
+  schools: "รายโรงเรียน",
   topics: "ตามแบบประเมิน",
   grades: "ระดับผล",
   gaps: "ประเด็นเร่งพัฒนา",
@@ -143,7 +145,7 @@ function dataCell(value: CellValue, column: ColumnSpec, rowIndex: number): CellO
 export async function createDashboardWorkbook(input: DashboardExportInput): Promise<DashboardWorkbook> {
   const sheets: Sheet<ArrayBuffer>[] = [];
   const reportSummary = overviewSummary(input.records);
-  const meta = `ตัวกรอง: จังหวัด ${input.provinceLabel} · แบบประเมิน ${input.topicLabel}${input.filterSummary ? ` · ${input.filterSummary}` : ""} · ส่งออกเมื่อ ${generatedAtText()}${input.records.some(record => record.topicId !== "agency" && !record.school) ? ` · ${schoolCountNote}` : ""}`;
+  const meta = `ข้อมูลสดจากผลประเมินที่บันทึกในระบบ · ตัวกรอง: จังหวัด ${input.provinceLabel} · แบบประเมิน ${input.topicLabel}${input.filterSummary ? ` · ${input.filterSummary}` : ""} · ส่งออกเมื่อ ${generatedAtText()}${input.records.some(record => record.topicId !== "agency" && !record.school) ? ` · ${schoolCountNote}` : ""}`;
 
   function addTableSheet(name: string, title: string, columns: ColumnSpec[], rows: CellValue[][]) {
     const data: Cell[][] = [
@@ -195,6 +197,40 @@ export async function createDashboardWorkbook(input: DashboardExportInput): Prom
       { header: "ผลประเมิน (ชุด)", width: 21, numberFormat: "#,##0" },
       { header: "คะแนนเฉลี่ย / 100", width: 23, numberFormat: "0.0" },
       { header: "ระดับ D (ชุด)", width: 18, numberFormat: "#,##0" },
+    ], rows);
+  }
+
+  function addSchools() {
+    // One row per school ID, or a clearly documented legacy province+name
+    // group when an official school ID was not present in the submission.
+    const grouped = new Map<string, DashboardRecord[]>();
+    for (const record of input.records.filter(item => item.topicId !== "agency")) {
+      const key = institutionIdentityKey(record);
+      grouped.set(key, [...(grouped.get(key) ?? []), record]);
+    }
+    const rows = overviewSchools(input.records).map(school => {
+      const records = grouped.get(school.id) ?? [];
+      const first = records[0];
+      const perTopic = (topic: DashboardRecord["topicId"]) => records.filter(record => record.topicId === topic).length;
+      const bus = perTopic("bus"), trip = perTopic("trip"), moto = perTopic("moto");
+      return [
+        school.name, school.province, first?.school?.code ?? "", first?.school?.district ?? "",
+        first?.school?.subdistrict ?? "", records.length, bus, trip, moto,
+        school.average, bus > 0 && trip > 0 && moto > 0 ? "มีผลครบ 3 ประเภท" : "ยังไม่ครบ 3 ประเภท",
+      ] satisfies CellValue[];
+    });
+    addTableSheet("รายโรงเรียน", "รายชื่อโรงเรียนที่ส่งประเมินแล้ว (ไม่ซ้ำตามรหัสโรงเรียนหรือชื่อและจังหวัด)", [
+      { header: "โรงเรียน", width: 65 },
+      { header: "จังหวัด", width: 22 },
+      { header: "รหัสโรงเรียน", width: 20 },
+      { header: "อำเภอ / เขต", width: 22 },
+      { header: "ตำบล / แขวง", width: 22 },
+      { header: "ผลประเมินทั้งหมด (ชุด)", width: 28, numberFormat: "#,##0" },
+      { header: "รถรับ–ส่ง (ชุด)", width: 20, numberFormat: "#,##0" },
+      { header: "ทัศนศึกษา (ชุด)", width: 20, numberFormat: "#,##0" },
+      { header: "รถจักรยานยนต์ (ชุด)", width: 24, numberFormat: "#,##0" },
+      { header: "คะแนนเฉลี่ย / 100", width: 22, numberFormat: "0.0" },
+      { header: "สถานะส่งผลตาม 3 ประเภท", width: 30 },
     ], rows);
   }
 
@@ -330,6 +366,7 @@ export async function createDashboardWorkbook(input: DashboardExportInput): Prom
   const addByScope: Record<Exclude<DashboardExportScope, "all">, () => void> = {
     overview: addOverview,
     provinces: addProvinces,
+    schools: addSchools,
     topics: addTopics,
     grades: addGrades,
     gaps: addGaps,
@@ -341,6 +378,7 @@ export async function createDashboardWorkbook(input: DashboardExportInput): Prom
   if (input.scope === "all") {
     addOverview();
     addProvinces();
+    addSchools();
     addTopics();
     addGrades();
     addGaps();
