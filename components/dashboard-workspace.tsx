@@ -38,6 +38,7 @@ const topicOptions: Array<{ id: "all" | TopicId; label: string }> = [
 const exportOptions: Array<{ id: Exclude<DashboardExportScope, "all">; label: string }> = [
   { id: "overview", label: "ภาพรวมและ KPI" },
   { id: "provinces", label: "สรุปตามจังหวัด" },
+  { id: "schools", label: "โรงเรียนที่ส่งประเมินแล้ว (ไม่ซ้ำ)" },
   { id: "topics", label: "สรุปตามแบบประเมิน" },
   { id: "grades", label: "การกระจายระดับ A–D" },
   { id: "gaps", label: "ประเด็นที่ควรเร่งพัฒนา" },
