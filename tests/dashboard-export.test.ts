@@ -52,6 +52,7 @@ test("Excel ข้อมูลรวมมีทุกส่วนและส�
   assert.deepEqual(workbook.sheets.map((sheet) => sheet.sheet), [
     "ภาพรวม",
     "ตามจังหวัด",
+    "รายโรงเรียน",
     "ตามแบบประเมิน",
     "ระดับผล",
     "ประเด็นเร่งพัฒนา",
@@ -104,6 +105,8 @@ test("Excel summary separates unique schools, agencies, assessment counts and D"
   assert.deepEqual([0, 1, 2, 3, 4].map(i => value("ภาพรวม", 4, i)), [3, 1, 1, 60, 1]);
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(i => value("ตามจังหวัด", 4, i)), ["กาญจนบุรี", 1, 1, 3, 60, 1]);
   assert.equal(value("ตามแบบประเมิน", 4, 1), 1);
+  assert.equal(workbook.sheets.find(sheet => sheet.sheet === "รายโรงเรียน")!.data.length, 5, "one row for one unique school");
+  assert.deepEqual([5, 6, 7, 8].map(i => value("รายโรงเรียน", 4, i)), [2, 1, 1, 0]);
 });
 
 test("Excel gap worksheet does not merge same-title questions across rubrics", async () => {
@@ -121,4 +124,31 @@ test("Excel gap worksheet does not merge same-title questions across rubrics", a
   assert.equal(new Set(values.map(row => row[3])).size, 2); // rubric-qualified question IDs
   assert.deepEqual(values.map(row => [row[4], row[5], row[6]]), [[1, 1, 100], [2, 1, 50]]);
   assert.deepEqual(values.map(row => row[2]), [title, title]);
+});
+
+test("school roster keeps separate registered schools with identical names", async () => {
+  const firstCode = "1234567890";
+  const secondCode = "1234567891";
+  const makeSchool = (code: string, district: string): DashboardRecord => ({
+    ...record,
+    id: code,
+    institution: "โรงเรียนชื่อซ้ำ",
+    province: "กาญจนบุรี",
+    school: { id: `obec-${code}`, code, district, subdistrict: "ตำบลตัวอย่าง", source: "obec" },
+  });
+  const workbook = await createDashboardWorkbook({
+    scope: "schools",
+    records: [
+      makeSchool(firstCode, "อำเภอหนึ่ง"),
+      makeSchool(secondCode, "อำเภอสอง"),
+      { ...makeSchool(firstCode, "อำเภอหนึ่ง"), id: "another-evaluation", topicId: "trip" },
+    ],
+    provinceLabel: "กาญจนบุรี",
+    topicLabel: "ทุกแบบประเมิน",
+  });
+  const rows = workbook.sheets[0].data.slice(4).map(row => row.map(cell => (cell as { value?: unknown })?.value));
+  assert.equal(workbook.sheets[0].sheet, "รายโรงเรียน");
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map(row => row[2]).sort(), [firstCode, secondCode].sort());
+  assert.equal(rows.reduce((sum, row) => sum + Number(row[5]), 0), 3);
 });
