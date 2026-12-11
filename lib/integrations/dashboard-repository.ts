@@ -209,12 +209,18 @@ async function subscribeToFirestore(listener: DashboardListener, includePersonal
         emit();
         return;
       }
-      if (!publicRecords.length) {
+      // A partially decoded snapshot must not be presented as complete totals.
+      // The public publisher already rejects any invalid submission; keep both
+      // views equally fail-closed instead of silently dropping rows here.
+      if (publicRecords.length !== snapshot.size) {
+        const invalidCount = snapshot.size - publicRecords.length;
+        publicRecords = null;
         listener({
           source: "unavailable",
           records: [],
           personalDataVisible,
-          error: "พบผลประเมินบางรายการที่ไม่สามารถนำมาแสดงตามเกณฑ์เวอร์ชันปัจจุบันได้ กรุณาติดต่อผู้ดูแลระบบ",
+          accessProvince,
+          error: `พบผลประเมินบางรายการที่ไม่สามารถนำมาแสดงตามเกณฑ์เวอร์ชันปัจจุบันได้ (${invalidCount} จาก ${snapshot.size} ชุด) กรุณาติดต่อผู้ดูแลระบบก่อนใช้รายงาน`,
         });
         return;
       }
