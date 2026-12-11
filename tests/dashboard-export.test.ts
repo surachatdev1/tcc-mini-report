@@ -78,7 +78,9 @@ test("Excel รายส่วนสร้างเฉพาะ worksheet ที
     includePersonalData: false,
   });
   assert.deepEqual(workbook.sheets.map((sheet) => sheet.sheet), ["ตามจังหวัด"]);
-  assert.equal((workbook.sheets[0].data[4][2] as { value?: unknown }).value, 1);
+  assert.equal((workbook.sheets[0].data[4][1] as { value?: unknown }).value, 1); // schools
+  assert.equal((workbook.sheets[0].data[4][2] as { value?: unknown }).value, 0); // agencies
+  assert.equal((workbook.sheets[0].data[4][3] as { value?: unknown }).value, 1); // assessments
 });
 
 test("Excel ระบุเงื่อนไขค้นหาขั้นสูงและส่งออกเฉพาะรายการที่ส่งเข้าไป", async () => {
@@ -88,4 +90,35 @@ test("Excel ระบุเงื่อนไขค้นหาขั้นส�
   });
   assert.match(String((workbook.sheets[0].data[1][0] as { value: string }).value), /ผล: C · ตั้งแต่: 2026-08-15/);
   assert.equal(workbook.sheets[0].data.length, 5);
+});
+
+test("Excel summary separates unique schools, agencies, assessment counts and D", async () => {
+  const rows: DashboardRecord[] = [
+    { ...record, id: "school-1", institution: "โรงเรียนตัวอย่าง", province: "กาญจนบุรี", score: 40, grade: "D" },
+    { ...record, id: "school-2", institution: "โรงเรียนตัวอย่าง", province: "กาญจนบุรี", topicId: "trip", score: 80, grade: "B" },
+    { ...record, id: "agency-1", institution: "หน่วยงานทดสอบ", province: "กาญจนบุรี", topicId: "agency", agencyType: "road-safety", score: 60, grade: "C" },
+  ];
+  const workbook = await createDashboardWorkbook({ scope: "all", records: rows, provinceLabel: "กาญจนบุรี", topicLabel: "ทุกแบบประเมิน" });
+  const value = (name: string, rowIndex: number, colIndex: number) =>
+    (workbook.sheets.find(item => item.sheet === name)!.data[rowIndex][colIndex] as { value: unknown }).value;
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => value("ภาพรวม", 4, i)), [3, 1, 1, 60, 1]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(i => value("ตามจังหวัด", 4, i)), ["กาญจนบุรี", 1, 1, 3, 60, 1]);
+  assert.equal(value("ตามแบบประเมิน", 4, 1), 1);
+});
+
+test("Excel gap worksheet does not merge same-title questions across rubrics", async () => {
+  const title = "มีใบรับรองแพทย์ หรือผลการตรวจสุขภาพประจำปีจากสถานพยาบาลของรัฐหรือเอกชน";
+  const busQuestion = { ...record.questionResults[0], id: "bus-driver-2", title, requiresImprovement: true };
+  const tripQuestion = { ...busQuestion, id: "trip-driver-2" };
+  const rows: DashboardRecord[] = [
+    { ...record, id: "bus", topicId: "bus", topicLabel: "รถรับ–ส่งนักเรียน", questionResults: [busQuestion] },
+    { ...record, id: "trip-1", topicId: "trip", topicLabel: "รถทัศนศึกษา", questionResults: [tripQuestion] },
+    { ...record, id: "trip-2", topicId: "trip", topicLabel: "รถทัศนศึกษา", questionResults: [{ ...tripQuestion, requiresImprovement: false, score: 2 }] },
+  ];
+  const workbook = await createDashboardWorkbook({ scope: "gaps", records: rows, provinceLabel: "กรุงเทพมหานคร", topicLabel: "ทุกแบบประเมิน" });
+  const values = workbook.sheets[0].data.slice(4).map(row => row.map(cell => (cell as { value?: unknown })?.value ?? null));
+  assert.equal(values.length, 2);
+  assert.equal(new Set(values.map(row => row[3])).size, 2); // rubric-qualified question IDs
+  assert.deepEqual(values.map(row => [row[4], row[5], row[6]]), [[1, 1, 100], [2, 1, 50]]);
+  assert.deepEqual(values.map(row => row[2]), [title, title]);
 });
