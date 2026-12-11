@@ -1,4 +1,5 @@
-import { institutionIdentityKey, schoolCountNote } from "../school-identity.ts";
+import { schoolCountNote } from "../school-identity.ts";
+import { overviewGaps, overviewSummary } from "../dashboard-overview.ts";
 import type { Cell, CellObject, Sheet } from "write-excel-file/browser";
 import type { DashboardRecord } from "../integrations/dashboard-repository";
 
@@ -141,6 +142,7 @@ function dataCell(value: CellValue, column: ColumnSpec, rowIndex: number): CellO
 
 export async function createDashboardWorkbook(input: DashboardExportInput): Promise<DashboardWorkbook> {
   const sheets: Sheet<ArrayBuffer>[] = [];
+  const reportSummary = overviewSummary(input.records);
   const meta = `ตัวกรอง: จังหวัด ${input.provinceLabel} · แบบประเมิน ${input.topicLabel}${input.filterSummary ? ` · ${input.filterSummary}` : ""} · ส่งออกเมื่อ ${generatedAtText()}${input.records.some(record => record.topicId !== "agency" && !record.school) ? ` · ${schoolCountNote}` : ""}`;
 
   function addTableSheet(name: string, title: string, columns: ColumnSpec[], rows: CellValue[][]) {
@@ -162,31 +164,37 @@ export async function createDashboardWorkbook(input: DashboardExportInput): Prom
   }
 
   function addOverview() {
-    addTableSheet("ภาพรวม", "ภาพรวมผลการประเมิน", [
-      { header: "ผลประเมิน", width: 18, numberFormat: "#,##0" },
-      { header: "องค์กร", width: 18, numberFormat: "#,##0" },
-      { header: "คะแนนเฉลี่ย", width: 20, numberFormat: "0.0" },
-      { header: "ระดับ D", width: 18, numberFormat: "#,##0" },
+    addTableSheet("ภาพรวม", "ภาพรวมผลการประเมิน (เกณฑ์เดียวกับ Dashboard สาธารณะ)", [
+      { header: "ผลประเมิน (ชุด)", width: 19, numberFormat: "#,##0" },
+      { header: "โรงเรียนไม่ซ้ำ (แห่ง)", width: 24, numberFormat: "#,##0" },
+      { header: "หน่วยงานไม่ซ้ำ (แห่ง)", width: 25, numberFormat: "#,##0" },
+      { header: "คะแนนเฉลี่ย / 100", width: 22, numberFormat: "0.0" },
+      { header: "ระดับ D (ชุด)", width: 18, numberFormat: "#,##0" },
     ], [[
-      input.records.length,
-      new Set(input.records.map(institutionIdentityKey)).size,
-      average(input.records),
-      input.records.filter((record) => record.grade === "D").length,
+      reportSummary.assessments,
+      reportSummary.schools,
+      reportSummary.agencies,
+      reportSummary.average ?? 0,
+      reportSummary.grades.find(grade => grade.grade === "D")?.count ?? 0,
     ]]);
   }
 
   function addProvinces() {
     const values = [...new Set(input.records.map((record) => record.province))].sort((a, b) => a.localeCompare(b, "th"));
     const rows = values.map((province) => {
-      const records = input.records.filter((record) => record.province === province);
-      return [province, new Set(records.map(institutionIdentityKey)).size, records.length, average(records), records.filter((record) => record.grade === "D").length] satisfies CellValue[];
+      const summary = overviewSummary(input.records.filter(record => record.province === province));
+      return [
+        province, summary.schools, summary.agencies, summary.assessments, summary.average ?? 0,
+        summary.grades.find(grade => grade.grade === "D")?.count ?? 0,
+      ] satisfies CellValue[];
     });
-    addTableSheet("ตามจังหวัด", "สรุปผลตามจังหวัด", [
+    addTableSheet("ตามจังหวัด", "สรุปผลตามจังหวัด (แยกโรงเรียนและหน่วยงานกำกับ)", [
       { header: "จังหวัด", width: 24 },
-      { header: "จำนวนองค์กร", width: 18, numberFormat: "#,##0" },
-      { header: "ผลประเมิน", width: 18, numberFormat: "#,##0" },
-      { header: "คะแนนเฉลี่ย", width: 18, numberFormat: "0.0" },
-      { header: "ระดับ D", width: 14, numberFormat: "#,##0" },
+      { header: "โรงเรียนไม่ซ้ำ (แห่ง)", width: 25, numberFormat: "#,##0" },
+      { header: "หน่วยงานไม่ซ้ำ (แห่ง)", width: 26, numberFormat: "#,##0" },
+      { header: "ผลประเมิน (ชุด)", width: 21, numberFormat: "#,##0" },
+      { header: "คะแนนเฉลี่ย / 100", width: 23, numberFormat: "0.0" },
+      { header: "ระดับ D (ชุด)", width: 18, numberFormat: "#,##0" },
     ], rows);
   }
 
@@ -216,21 +224,25 @@ export async function createDashboardWorkbook(input: DashboardExportInput): Prom
   }
 
   function addGaps() {
-    const counts = new Map<string, { count: number; scores: number[] }>();
-    for (const question of input.records.flatMap((record) => record.lowQuestions)) {
-      const value = counts.get(question.title) ?? { count: 0, scores: [] };
-      value.count += 1;
-      value.scores.push(question.score);
-      counts.set(question.title, value);
-    }
-    const rows = [...counts.entries()]
-      .sort((a, b) => b[1].count - a[1].count)
-      .map(([title, value], index) => [index + 1, title, value.count, value.scores.reduce((sum, score) => sum + score, 0) / value.scores.length] satisfies CellValue[]);
-    addTableSheet("ประเด็นเร่งพัฒนา", "ประเด็นที่ควรเร่งสนับสนุน", [
+    // Match the published dashboard's rubric-aware numerator and denominator.
+    // Two identical question labels from different assessment forms stay distinct.
+    const rows = overviewGaps(input.records).map((gap, index) => {
+      const belowPercent = Math.round(gap.percent);
+      return [
+        index + 1, gap.topicLabel, gap.title, gap.id,
+        gap.eligible, gap.count, belowPercent, gap.eligible - gap.count, 100 - belowPercent,
+      ] satisfies CellValue[];
+    });
+    addTableSheet("ประเด็นเร่งพัฒนา", "ประเด็นคะแนน 0–1 แยกตามแบบประเมินและรหัสข้อ", [
       { header: "ลำดับ", width: 10, numberFormat: "#,##0" },
+      { header: "แบบประเมิน", width: 40 },
       { header: "ประเด็น", width: 68 },
-      { header: "จำนวนครั้ง", width: 16, numberFormat: "#,##0" },
-      { header: "คะแนนเฉลี่ยรายข้อ", width: 22, numberFormat: "0.0" },
+      { header: "รหัสข้อและเกณฑ์", width: 39 },
+      { header: "ชุดที่ตอบข้อนี้", width: 21, numberFormat: "#,##0" },
+      { header: "ต่ำกว่าเกณฑ์ 0–1 (ชุด)", width: 26, numberFormat: "#,##0" },
+      { header: "ต่ำกว่าเกณฑ์ (%)", width: 22, numberFormat: "#,##0" },
+      { header: "ถึงเกณฑ์ 2–3 (ชุด)", width: 24, numberFormat: "#,##0" },
+      { header: "ถึงเกณฑ์ (%)", width: 20, numberFormat: "#,##0" },
     ], rows);
   }
 
