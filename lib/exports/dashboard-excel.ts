@@ -216,7 +216,7 @@ export async function createDashboardWorkbook(input: DashboardExportInput): Prom
       return [
         school.name, school.province, first?.school?.code ?? "", first?.school?.district ?? "",
         first?.school?.subdistrict ?? "", records.length, bus, trip, moto,
-        school.average, bus > 0 && trip > 0 && moto > 0 ? "มีผลครบ 3 ประเภท" : "ยังไม่ครบ 3 ประเภท",
+        school.average, bus > 0 && trip > 0 && moto > 0 ? "พบครบ 3 ประเภทตามตัวกรอง" : "พบไม่ครบ 3 ประเภทตามตัวกรอง",
       ] satisfies CellValue[];
     });
     addTableSheet("รายโรงเรียน", "รายชื่อโรงเรียนที่ส่งประเมินแล้ว (ไม่ซ้ำตามรหัสโรงเรียนหรือชื่อและจังหวัด)", [
@@ -230,7 +230,7 @@ export async function createDashboardWorkbook(input: DashboardExportInput): Prom
       { header: "ทัศนศึกษา (ชุด)", width: 20, numberFormat: "#,##0" },
       { header: "รถจักรยานยนต์ (ชุด)", width: 24, numberFormat: "#,##0" },
       { header: "คะแนนเฉลี่ย / 100", width: 22, numberFormat: "0.0" },
-      { header: "สถานะส่งผลตาม 3 ประเภท", width: 30 },
+      { header: "สถานะประเภทที่พบตามตัวกรอง", width: 38 },
     ], rows);
   }
 
