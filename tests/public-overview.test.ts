@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildPublicOverviewCells, defaultOverviewFilters, isPublicOverviewCell, selectPublicOverview, overviewInstitutionOptions, validOverviewDateRange } from "../lib/public-overview.ts";
+import { overviewGaps, overviewSummary, questionGroupKey } from "../lib/dashboard-overview.ts";
 import { overviewSearchLabel } from "../lib/public-overview-search.ts";
 import { createPublicOverviewWorkbook } from "../lib/exports/public-overview-excel.ts";
 import { selectOverviewDetail } from "../lib/public-overview-details.ts";
@@ -200,4 +201,39 @@ test("every Excel sheet uses the exact applied result, and a captured workbook c
   filters.province = "ลำปาง";
   assert.equal(selectPublicOverview(cells, defaultOverviewFilters).summary.assessments, 23);
   assert.equal(JSON.stringify(workbook), captured);
+});
+
+test("staff and public calculate identical school/agency/grade/gap metrics from the same filtered submissions", () => {
+  const title = "มีใบรับรองแพทย์ หรือผลการตรวจสุขภาพประจำปีจากสถานพยาบาลของรัฐหรือเอกชน";
+  const question = (id: string, low: boolean) =>
+    [{ id, title, requiresImprovement: low }] as DashboardRecord["questionResults"];
+  const records: DashboardRecord[] = [
+    record({ id: "a", institution: "โรงเรียนหนึ่ง", province: "กาญจนบุรี", topicId: "bus",
+      questionResults: question("bus-driver-2", true), assessmentDate: "2026-10-10", grade: "D", score: 40 }),
+    record({ id: "b", institution: "โรงเรียนหนึ่ง", province: "กาญจนบุรี", topicId: "trip",
+      questionResults: question("trip-driver-2", true), assessmentDate: "2026-10-11", grade: "B", score: 75 }),
+    record({ id: "c", institution: "โรงเรียนหนึ่ง", province: "กาญจนบุรี", topicId: "trip",
+      questionResults: question("trip-driver-2", false), assessmentDate: "2026-10-12", grade: "C", score: 55 }),
+    record({ id: "d", institution: "สำนักงานกำกับ", province: "กาญจนบุรี", topicId: "agency",
+      agencyType: "road-safety", questionResults: [], grade: "A", score: 90 }),
+    record({ id: "e", institution: "โรงเรียนอื่น", province: "ลำปาง", topicId: "bus",
+      questionResults: question("bus-driver-2", true), grade: "D", score: 35 }),
+  ];
+  const chosen = records.filter(item => item.province === "กาญจนบุรี");
+  const staff = overviewSummary(chosen);
+  const cells = buildPublicOverviewCells(records, affiliation);
+  const published = selectPublicOverview(cells, { ...defaultOverviewFilters, province: "กาญจนบุรี" }).summary;
+  assert.equal(staff.assessments, published.assessments);
+  assert.equal(staff.schools, published.schools);
+  assert.equal(staff.agencies, published.agencies);
+  assert.equal(staff.average, published.scoreSum / published.assessments);
+  for (const item of staff.grades) assert.equal(item.count, published.grades[item.grade]);
+  const gaps = overviewGaps(chosen);
+  assert.equal(gaps.length, 2, "distinct bus/trip rubric IDs must not collapse");
+  for (const gap of gaps) {
+    assert.equal(published.gaps[gap.id].count, gap.count);
+    assert.equal(published.gaps[gap.id].eligible, gap.eligible);
+  }
+  assert.equal(published.gaps[questionGroupKey(chosen[0], "bus-driver-2")].count, 1);
+  assert.equal(published.gaps[questionGroupKey(chosen[1], "trip-driver-2")].eligible, 2);
 });
