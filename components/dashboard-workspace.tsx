@@ -13,7 +13,8 @@ import {
   type DashboardExportScope,
 } from "@/lib/exports/dashboard-excel";
 
-import { institutionIdentityKey, institutionLabel, schoolLocation, schoolCountNote } from "@/lib/school-identity";
+import { institutionLabel, schoolLocation, schoolCountNote } from "@/lib/school-identity";
+import { overviewGaps, overviewSummary } from "@/lib/dashboard-overview";
 import { getSchoolsByProvince } from "@/lib/school-directory";
 import { affiliationIndex, affiliationLabels, emptyDashboardFilters, filterDashboardRecords, type Affiliation, type DashboardFilters } from "@/lib/dashboard-filters";
 
@@ -37,6 +38,7 @@ const topicOptions: Array<{ id: "all" | TopicId; label: string }> = [
 const exportOptions: Array<{ id: Exclude<DashboardExportScope, "all">; label: string }> = [
   { id: "overview", label: "ภาพรวมและ KPI" },
   { id: "provinces", label: "สรุปตามจังหวัด" },
+  { id: "schools", label: "โรงเรียนที่ส่งประเมินแล้ว (ไม่ซ้ำ)" },
   { id: "topics", label: "สรุปตามแบบประเมิน" },
   { id: "grades", label: "การกระจายระดับ A–D" },
   { id: "gaps", label: "ประเด็นที่ควรเร่งพัฒนา" },
@@ -149,12 +151,17 @@ export function DashboardWorkspace() {
   const institutionOptions = useMemo(() => [...new Set(records.filter(record => draftFilters.province === "all" || record.province === draftFilters.province).map(record => institutionLabel(record)))].sort((a, b) => a.localeCompare(b, "th")), [records, draftFilters.province]);
   const responsibleOptions = useMemo(() => personalDataVisible ? [...new Set(records.map(record => record.assessorName).filter(Boolean))].sort((a, b) => a.localeCompare(b, "th")) : [], [records, personalDataVisible]);
 
-  const metrics = useMemo(() => ({
-    submissions: filtered.length,
-    organizations: new Set(filtered.map(institutionIdentityKey)).size,
-    average: average(filtered),
-    urgent: filtered.filter((record) => record.grade === "D").length,
-  }), [filtered]);
+  // Reuse the same unique-school/agency and assessment definitions used for the public snapshot.
+  const metrics = useMemo(() => {
+    const result = overviewSummary(filtered);
+    return {
+      submissions: result.assessments,
+      schools: result.schools,
+      agencies: result.agencies,
+      average: result.average ?? 0,
+      urgent: result.grades.find(item => item.grade === "D")?.count ?? 0,
+    };
+  }, [filtered]);
 
   const grades = useMemo(() => (["A", "B", "C", "D"] as Grade[]).map((grade) => ({
     grade,
@@ -168,16 +175,17 @@ export function DashboardWorkspace() {
 
   const provinceSummaries = useMemo(() => provinces
     .map((item) => {
-      const items = filtered.filter((record) => record.province === item);
-      return { province: item, count: items.length, organizations: new Set(items.map(institutionIdentityKey)).size, average: average(items), urgent: items.filter((record) => record.grade === "D").length };
+      const result = overviewSummary(filtered.filter(record => record.province === item));
+      return {
+        province: item, count: result.assessments, schools: result.schools, agencies: result.agencies,
+        average: result.average ?? 0, urgent: result.grades.find(grade => grade.grade === "D")?.count ?? 0,
+      };
     })
     .filter((item) => item.count > 0), [filtered]);
 
-  const topGaps = useMemo(() => {
-    const counts = new Map<string, number>();
-    filtered.flatMap((record) => record.lowQuestions).forEach((question) => counts.set(question.title, (counts.get(question.title) ?? 0) + 1));
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
-  }, [filtered]);
+  // Count distinct assessment questions by rubric ID, not by their display title.
+  // This also uses the same ranking as the public dashboard.
+  const topGaps = useMemo(() => overviewGaps(filtered).slice(0, 5), [filtered]);
 
   const sortedRecords = useMemo(() => sortDashboardRecords(filtered, visibleSortKey, sortDirection, directories), [filtered, visibleSortKey, sortDirection, directories]);
   const totalPages = Math.max(1, Math.ceil(sortedRecords.length / pageSize));
@@ -232,6 +240,7 @@ export function DashboardWorkspace() {
         {accessProvince ? <p><strong>สิทธิ์เจ้าหน้าที่จังหวัด{accessProvince}:</strong> แสดงและส่งออกเฉพาะผลประเมินในจังหวัดที่ได้รับมอบหมาย</p> : null}
         <strong>การใช้ผลประเมิน:</strong> คะแนนใช้สะท้อนช่องว่างเพื่อจัดทำแผนพัฒนา ไม่ใช้ลงโทษหรือตัดงบประมาณ
         และยังไม่แสดง “อัตราการส่งครบ” จนกว่าจะมีรายชื่อหน่วยงานเป้าหมายประจำรอบประเมิน
+        <p className="field-help">หน้านี้อ่านผลประเมินที่บันทึกจริงแบบล่าสุด ส่วน Dashboard สาธารณะและ Excel สาธารณะอ้างอิงเวลาที่เผยแพร่ภาพรวมล่าสุด จึงควรเทียบด้วยจังหวัดและตัวกรองเดียวกัน</p>
       </section>
 
       {source === "unavailable" ? (
@@ -259,7 +268,7 @@ export function DashboardWorkspace() {
 
       <section className="kpi-grid" aria-label="ตัวเลขสรุป">
         <article className="kpi-card"><span>ผลที่ส่งแล้ว</span><strong>{metrics.submissions}</strong><small>รายการตามตัวกรอง</small></article>
-        <article className="kpi-card"><span>องค์กรที่มีข้อมูล</span><strong>{metrics.organizations}</strong><small>แห่ง / หน่วยงาน</small></article>
+        <article className="kpi-card"><span>โรงเรียนที่ส่งประเมินแล้ว (ไม่ซ้ำ)</span><strong>{metrics.schools}</strong><small>หน่วยงานกำกับ {metrics.agencies} แห่ง (นับแยก)</small></article>
         <article className="kpi-card"><span>คะแนนเฉลี่ย</span><strong>{metrics.average.toFixed(1)}</strong><small>จาก 100 คะแนน</small></article>
         <article className="kpi-card urgent"><span>ระดับ D ต้องเร่งพัฒนา</span><strong>{metrics.urgent}</strong><small>รายการที่ควรติดตาม</small></article>
       </section>
@@ -290,7 +299,7 @@ export function DashboardWorkspace() {
 
         <article className="panel compact-panel">
           <div className="panel-heading"><div><p className="section-kicker">คะแนน 0–1 ที่พบซ้ำ</p><h2>ประเด็นที่ควรเร่งสนับสนุน</h2></div></div>
-          {topGaps.length ? <ol className="gap-list">{topGaps.map(([label, count]) => <li key={label}><span>{label}</span><b>{count} ครั้ง</b></li>)}</ol> : <p className="empty-state">ไม่พบประเด็นคะแนนต่ำในตัวกรองนี้</p>}
+          {topGaps.length ? <ol className="gap-list">{topGaps.map((gap) => <li key={gap.id}><span>{gap.topicLabel} · {gap.title}</span><b>{gap.count} จาก {gap.eligible} ชุด</b></li>)}</ol> : <p className="empty-state">ไม่พบประเด็นคะแนนต่ำในตัวกรองนี้</p>}
         </article>
       </section>
 
@@ -298,10 +307,10 @@ export function DashboardWorkspace() {
         <div className="panel-heading"><div><p className="section-kicker">ติดตามพื้นที่ดำเนินการ</p><h2>สรุปตามจังหวัด</h2></div></div>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>จังหวัด</th><th>จำนวนองค์กร</th><th>ผลประเมิน</th><th>คะแนนเฉลี่ย</th><th>ระดับ D</th></tr></thead>
+            <thead><tr><th>จังหวัด</th><th>โรงเรียนไม่ซ้ำ</th><th>หน่วยงานไม่ซ้ำ</th><th>ผลประเมิน (ชุด)</th><th>คะแนนเฉลี่ย</th><th>ระดับ D</th></tr></thead>
             <tbody>
-              {provinceSummaries.map((item) => <tr key={item.province}><td><strong>{item.province}</strong></td><td>{item.organizations}</td><td>{item.count}</td><td>{item.average.toFixed(1)}</td><td>{item.urgent}</td></tr>)}
-              {!provinceSummaries.length ? <tr><td colSpan={5} className="table-empty">ยังไม่มีข้อมูลตามตัวกรองนี้</td></tr> : null}
+              {provinceSummaries.map((item) => <tr key={item.province}><td><strong>{item.province}</strong></td><td>{item.schools}</td><td>{item.agencies}</td><td>{item.count}</td><td>{item.average.toFixed(1)}</td><td>{item.urgent}</td></tr>)}
+              {!provinceSummaries.length ? <tr><td colSpan={6} className="table-empty">ยังไม่มีข้อมูลตามตัวกรองนี้</td></tr> : null}
             </tbody>
           </table>
         </div>

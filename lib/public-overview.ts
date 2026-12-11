@@ -1,6 +1,7 @@
 import { institutionIdentityKey, institutionLabel, isSchoolIdentity, schoolIdentity, type SchoolIdentity } from "./school-identity.ts";
 import type { DashboardRecord, DashboardGrade } from "./integrations/dashboard-repository";
 import { assessmentDay, type Affiliation } from "./dashboard-filters.ts";
+import { questionGroupKey } from "./dashboard-overview.ts";
 
 export type OverviewFilters = { year: string; province: string; topic: "all" | DashboardRecord["topicId"]; affiliation: "all" | Affiliation; grade: "all" | DashboardGrade; institution?: string; dateFrom?: string; dateTo?: string };
 export const defaultOverviewFilters: OverviewFilters = { year: "all", province: "all", topic: "all", affiliation: "all", grade: "all", institution: "all", dateFrom: "", dateTo: "" };
@@ -44,7 +45,7 @@ function summarize(records: DashboardRecord[]): PublicMetrics {
       const current = result.domains[key] ?? { sum: 0, count: 0 }; current.sum += value.weighted / value.weight; current.count++; result.domains[key] = current;
     }
     for (const question of record.questionResults) {
-      const key = `${rubricKey(record)}:${question.id}`;
+      const key = questionGroupKey(record, question.id);
       const current = result.gaps[key] ?? { count: 0, eligible: 0 };
       current.eligible++; if (question.requiresImprovement) current.count++; result.gaps[key] = current;
     }

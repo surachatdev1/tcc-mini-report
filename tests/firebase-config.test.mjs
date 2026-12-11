@@ -14,6 +14,7 @@ const submissionModerationSource = await readFile(new URL("../lib/integrations/s
 const firebaseSpaSource = await readFile(new URL("../firebase-spa/main.tsx", import.meta.url), "utf8");
 const dashboardSource = await readFile(new URL("../components/dashboard-workspace.tsx", import.meta.url), "utf8");
 const dashboardRepositorySource = await readFile(new URL("../lib/integrations/dashboard-repository.ts", import.meta.url), "utf8");
+const publicPublisherSource = await readFile(new URL("../lib/integrations/publish-public-overview.ts", import.meta.url), "utf8");
 const resultInsightsSource = await readFile(new URL("../components/result-insights.tsx", import.meta.url), "utf8");
 const benchmarkRepositorySource = await readFile(new URL("../lib/integrations/benchmark-repository.ts", import.meta.url), "utf8");
 const accessRolesSource = await readFile(new URL("../lib/access-roles.ts", import.meta.url), "utf8");
@@ -217,6 +218,8 @@ test("Dashboard ใช้ข้อมูลจริงจาก Firestore แ�
   assert.match(dashboardSource, /setRecords\(payload\.records\)/);
   assert.match(dashboardRepositorySource, /if \(snapshot\.empty\)/);
   assert.match(dashboardRepositorySource, /พบผลประเมินบางรายการที่ไม่สามารถนำมาแสดง/);
+  assert.match(dashboardRepositorySource, /publicRecords\.length !== snapshot\.size/);
+  assert.match(publicPublisherSource, /records\.length !== submissions\.size/);
   assert.match(dashboardSource, /source === "loading"/);
   assert.match(dashboardSource, /source === "live" \? <>/);
   assert.match(dashboardSource, /ยังไม่มีผลประเมิน/);

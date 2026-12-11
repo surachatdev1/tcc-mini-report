@@ -44,18 +44,27 @@ export function overviewCategories(records: DashboardRecord[]) {
   }
   return [...groups.values()].map(group => ({ ...group, average: group.sum / group.count }));
 }
+/**
+ * Stable rubric-aware question identity shared by staff and public reports.
+ * Same-text questions in different assessment topics are not the same metric.
+ */
+export function questionGroupKey(record: Pick<DashboardRecord, "topicId" | "agencyType">, questionId: string) {
+  return `${record.topicId}:${record.agencyType ?? ""}:${questionId}`;
+}
+
 export function overviewGaps(records: DashboardRecord[]) {
   const questions = new Map<string, { id: string; title: string; topicLabel: string; count: number; eligible: number }>();
   for (const record of records) for (const question of record.questionResults) {
-    const id = `${record.topicId}:${record.agencyType ?? ""}:${question.id}`;
+    const id = questionGroupKey(record, question.id);
     const group = questions.get(id) ?? { id, title: question.title, topicLabel: record.topicLabel, count: 0, eligible: 0 };
     group.eligible++;
     if (question.requiresImprovement) group.count++;
     questions.set(id, group);
   }
+  // Same order as the published overview: affected sets, then rubric ID.
   return [...questions.values()].filter(group => group.count > 0)
     .map(group => ({ ...group, percent: group.count * 100 / group.eligible }))
-    .sort((a, b) => b.count - a.count || b.percent - a.percent || a.id.localeCompare(b.id));
+    .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 }
 export function overviewSchools(records: DashboardRecord[]) {
   const groups = new Map<string, { id: string; name: string; province: string; count: number; sum: number; topics: Set<string> }>();
