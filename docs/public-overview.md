@@ -25,6 +25,23 @@ Cells are partitioned by year (including a precomputed All-years scope), provinc
 - Gap percentages use only assessments containing that question. Long questions expand in place.
 - Excel captures the rendered result before loading the spreadsheet library. It never reloads records or applies a separate filter. Sheets cover the overview, grades, type counts, category scores, provinces and the exact gap list shown on the main dashboard. Every sheet includes the applied filters, number of matching assessments, publication time and source version. Worksheet rows represent aggregate metrics, not individual submissions. Staff assessment export continues to include all pages of the applied result in the displayed sort order.
 
+## Consistent metrics across staff Dashboard and Excel
+
+The source of truth is `submissions`. Both private Dashboard and public publisher decode the same saved assessments using `firestoreRecord` and the current rubric; the staff Excel receives the *same applied, sorted search rows* as the private Dashboard. The public Dashboard and public Excel read the **last published** `public_overview/current` snapshot, so compare only when the public publication is up to date and filters match.
+
+Definitions shared by reports:
+- **Assessment sets:** number of submissions, not the number of participating schools.
+- **Unique schools:** unique registered school ID; older/manual entries use normalized name plus province. School identity is not confirmed for records without a registry ID.
+- **Unique agencies:** counted separately from unique schools; an agency assessment never increases the school count.
+- **Mean score:** arithmetic mean of scored assessment sets using the original rubric; display rounded to one decimal.
+- **Grade A–D:** number of assessment sets in each grade, not number of schools.
+- **Below standard question:** scores 0–1; keyed by assessment topic, agency subtype and question ID (not question title). Eligible denominator counts sets answering that specific rubric question. Same-title questions on different forms stay separate.
+- **Ordering of gaps:** highest number of affected sets, then stable rubric key. Staff summary shows the top five, matching the public default; staff Excel provides all rubric-specific rows.
+
+The staff Excel's `ภาพรวม` and `ตามจังหวัด` sheets now expose separate school and agency columns. Its `ประเด็นเร่งพัฒนา` sheet includes a rubric-qualified key and eligible denominator, matching public gap meanings. The **staff `ผลประเมิน` and `รายละเอียดรายข้อ` sheets are row-level**, whereas public Excel sheets are **aggregates**, so those sheet row counts must not be compared directly.
+
+Changing the publication algorithm or receipt of new assessments does not rewrite an existing public snapshot immediately. Public footer and Excel include the publication time. Super Admin must republish the overview from the original submissions after the code release before comparing against live staff figures. No source assessments are rewritten by this reconciliation.
+
 ## Release
 
 ```sh
